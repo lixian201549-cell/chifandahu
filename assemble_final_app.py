@@ -2920,6 +2920,25 @@ html_template = """<!DOCTYPE html>
   .quadrant-mini-card[draggable="true"]:active {
     cursor: grabbing;
   }
+  .todo-check-zone {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 4px 6px 4px 2px;
+    margin: -4px 0 -4px -2px;
+    cursor: pointer !important;
+  }
+  .todo-check,
+  .todo-check:hover,
+  .todo-check:active,
+  .todo-check-zone:hover,
+  .todo-check-zone:active,
+  .today-task-row[draggable="true"]:has(.todo-check-zone:hover),
+  .today-task-row[draggable="true"]:has(.todo-check-zone:active),
+  .quadrant-mini-card[draggable="true"]:has(.todo-check-zone:hover),
+  .quadrant-mini-card[draggable="true"]:has(.todo-check-zone:active) {
+    cursor: pointer !important;
+  }
   .today-task-row.is-dragging,
   .quadrant-mini-card.is-dragging {
     opacity: 0.42 !important;
@@ -19075,8 +19094,9 @@ function renderTodos() {
                    ondrop="handleTodayTodoDrop(event, ${t.id}, 'q1')"
                    ondragend="handleTodayTodoDragEnd(event)">
                 <div class="today-task-left">
-                  <span class="drag-grip-icon" title="按住可跨象限拖拽或调整顺序" style="margin-right:6px;">⠿</span>
-                  <input type="checkbox" class="todo-check" style="width:16px; height:16px; cursor:pointer;" ${t.completed ? 'checked' : ''} onchange="toggleTodo(${t.id})" />
+                  <span class="todo-check-zone" draggable="false" ondragstart="event.preventDefault(); event.stopPropagation();">
+                    <input type="checkbox" class="todo-check" draggable="false" style="width:16px; height:16px; cursor:pointer;" ${t.completed ? 'checked' : ''} onchange="toggleTodo(${t.id})" />
+                  </span>
                   <div style="flex:1; min-width:0;">
                     <span class="today-task-text" style="font-size:13px;">${escapeHtml(t.text)}</span>
                   </div>
@@ -19131,8 +19151,9 @@ function renderTodos() {
                          ondrop="handleTodayTodoDrop(event, ${t.id}, '${qKey}')"
                          ondragend="handleTodayTodoDragEnd(event)">
                       <div style="display:flex; gap:6px; align-items:flex-start; flex:1; min-width:0;">
-                        <span class="drag-grip-icon" title="按住可拖拽至其他象限或调整顺序" style="font-size:12px; color:#94a3b8; margin-top:1px;">⠿</span>
-                        <input type="checkbox" class="todo-check" style="margin-top:2px;" ${t.completed ? 'checked' : ''} onchange="toggleTodo(${t.id})" />
+                        <span class="todo-check-zone" draggable="false" ondragstart="event.preventDefault(); event.stopPropagation();">
+                          <input type="checkbox" class="todo-check" draggable="false" style="margin-top:2px; cursor:pointer;" ${t.completed ? 'checked' : ''} onchange="toggleTodo(${t.id})" />
+                        </span>
                         <div style="flex:1; min-width:0;">
                           <div class="quadrant-mini-text" style="font-size:12px;">${escapeHtml(t.text)}</div>
                         </div>
@@ -19381,6 +19402,10 @@ function sortQuadrantTaskList(list) {
 }
 
 function handleTodayTodoDragStart(e, id) {
+  if (e && e.target && e.target.closest && e.target.closest('.todo-check-zone, .todo-check, input, button, select, a')) {
+    e.preventDefault();
+    return;
+  }
   draggedTodayTodoId = id;
   if (e && e.dataTransfer) {
     e.dataTransfer.effectAllowed = 'move';
