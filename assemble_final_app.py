@@ -19077,12 +19077,8 @@ function renderTodos() {
               <button class="btn btn-sm btn-ghost" style="padding:2px 8px; font-size:11.5px; color:#c2410c;" onclick="quickAddTodoToQuadrant('q1')" title="快速添加今日任务">＋ 新增</button>
             </div>
           </div>
-          <div class="today-hero-items" style="padding:10px 14px; gap:8px;">
-            ${q1Tasks.length === 0 ? `
-              <div style="text-align:center; padding:18px 12px; color:var(--text-muted); font-size:12px;">
-                暂无待办事项（可将下方任务直接拖拽至此）
-              </div>
-            ` : q1Tasks.map(t => `
+          <div class="today-hero-items" style="padding:10px 14px; gap:8px; min-height:36px;">
+            ${q1Tasks.map(t => `
               <div class="today-task-row ${t.completed ? 'done' : ''}" style="padding:9px 12px;"
                    draggable="true"
                    data-todo-id="${t.id}"
@@ -19136,10 +19132,8 @@ function renderTodos() {
                     <button class="btn btn-sm btn-ghost" style="padding:1px 6px; font-size:11px;" onclick="quickAddTodoToQuadrant('${qKey}')" title="添加任务">＋</button>
                   </div>
                 </div>
-                <div class="sub-quadrant-items" style="padding:8px; gap:6px;">
-                  ${subTasks.length === 0 ? `
-                    <div style="font-size:11px; color:var(--text-muted); text-align:center; padding:16px 8px;">暂无事项（可拖拽任务至此）</div>
-                  ` : subTasks.map(t => `
+                <div class="sub-quadrant-items" style="padding:8px; gap:6px; min-height:36px;">
+                  ${subTasks.map(t => `
                     <div class="quadrant-mini-card ${t.completed ? 'done' : ''}" style="padding:7px 9px;"
                          draggable="true"
                          data-todo-id="${t.id}"
