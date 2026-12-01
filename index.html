@@ -6956,7 +6956,7 @@ body.is-desktop-forced .floating-back-to-mobile {
     <div class="footer-inner">
       <div class="footer-left">
         <span>Snoopy’s Little Lab · Sanyli.</span>
-        <span class="app-version-badge" id="appFooterVersionBadge" title="当前发布版本（每次更新递增）">🏷️ v1.9.1</span>
+        <span class="app-version-badge" id="appFooterVersionBadge" title="当前发布版本（每次更新递增）">🏷️ v1.9.2</span>
       </div>
       <div>Designed with Charles M. Schulz’s Peanuts Legacy 🐾</div>
     </div>
@@ -7640,7 +7640,7 @@ body.is-desktop-forced .floating-back-to-mobile {
         <!-- 实际执行时间 (待用户根据当月实际发生填写) -->
         <div class="form-group" style="margin-bottom:0; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:10px 12px;">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-            <label style="font-weight:700; font-size:13px; color:#0f172a; margin:0;">🎯 实际执行时间 (选填)</label>
+            <label id="labelRoutineActualDate" style="font-weight:700; font-size:13px; color:#0f172a; margin:0;">🎯 当月实际执行时间 (选填)</label>
             <span style="font-size:11.5px; color:#64748b;">待实际发生后填写</span>
           </div>
           <div style="display:flex; align-items:center; gap:8px;">
@@ -21148,12 +21148,19 @@ const DEFAULT_MONTHLY_ROUTINES = [
 ];
 
 let currentRoutineYearMonth = null;
+let lastAutoRoutineYearMonth = null;
+
+function getRealCalendarYearMonth() {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+}
 
 function initCurrentRoutineYearMonth() {
-  if (!currentRoutineYearMonth) {
-    const now = new Date();
-    currentRoutineYearMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  const realYM = getRealCalendarYearMonth();
+  if (!currentRoutineYearMonth || currentRoutineYearMonth === lastAutoRoutineYearMonth) {
+    currentRoutineYearMonth = realYM;
   }
+  lastAutoRoutineYearMonth = realYM;
   return currentRoutineYearMonth;
 }
 
@@ -21175,8 +21182,9 @@ function changeRoutineMonth(delta) {
 }
 
 function resetRoutineMonthToCurrent() {
-  const now = new Date();
-  currentRoutineYearMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  const realYM = getRealCalendarYearMonth();
+  currentRoutineYearMonth = realYM;
+  lastAutoRoutineYearMonth = realYM;
   renderMonthlyRoutines();
 }
 
@@ -21249,7 +21257,7 @@ function getWorkDaysBetween(d1, d2) {
   return isFuture ? count : -count;
 }
 
-// 计算月度关卡的紧迫度与截止倒计时
+// 计算月度关卡的紧迫度与截止倒计时（严格按当前查看月份隔离，不跨月串联）
 function getRoutineUrgencyInfo(item, isCompleted, year, month, now) {
   if (isCompleted) {
     return {
@@ -21265,7 +21273,13 @@ function getRoutineUrgencyInfo(item, isCompleted, year, month, now) {
   const todayDay = now.getDate();
   const todayDate = new Date(nowYear, nowMonth - 1, todayDay);
 
-  const effectiveDateStr = item.check?.actualDate || item.actualDate || item.details?.dateStr;
+  const viewYMNum = year * 12 + month;
+  const nowYMNum = nowYear * 12 + nowMonth;
+  const isPastCalendarMonth = viewYMNum < nowYMNum;
+  const isFutureCalendarMonth = viewYMNum > nowYMNum;
+
+  // 严格只读取当月 checklist 中的 actualDate，绝不回退到全局模板的旧月份 actualDate
+  const effectiveDateStr = item.check?.actualDate || item.details?.dateStr;
   let targetDate = null;
   if (effectiveDateStr) {
     const parts = String(effectiveDateStr).split('-').map(n => parseInt(n, 10));
@@ -21279,6 +21293,26 @@ function getRoutineUrgencyInfo(item, isCompleted, year, month, now) {
 
   const diffMs = targetDate.getTime() - todayDate.getTime();
   const diffDays = Math.round(diffMs / (1000 * 60 * 60 * 24));
+
+  if (isPastCalendarMonth) {
+    return {
+      urgencyLevel: 'past_uncompleted',
+      sortOrder: 8,
+      diffDays,
+      badgeHtml: `<span class="routine-urgent-pill" style="background:#f1f5f9; color:#475569; border:1px solid #cbd5e1;">📁 ${month}月未标记完成</span>`,
+      summary: `${month}月未完成`
+    };
+  }
+
+  if (isFutureCalendarMonth) {
+    return {
+      urgencyLevel: 'later',
+      sortOrder: 6,
+      diffDays,
+      badgeHtml: `<span class="routine-urgent-pill pill-later">🗓️ ${month}月计划 (剩 ${Math.max(diffDays, 1)} 天)</span>`,
+      summary: `${month}月计划`
+    };
+  }
 
   let isCurrentWeekRange = false;
   if (item.type === 'week') {
@@ -21361,25 +21395,65 @@ function renderMonthlyRoutines() {
   const year = parseInt(yearStr, 10);
   const month = parseInt(monthStr, 10);
 
+  const now = new Date();
+  const nowYear = now.getFullYear();
+  const nowMonth = now.getMonth() + 1;
+  const viewYMNum = year * 12 + month;
+  const nowYMNum = nowYear * 12 + nowMonth;
+  const monthDiff = viewYMNum - nowYMNum;
+  const isCurrentCalendarMonth = (monthDiff === 0);
+  const isPastCalendarMonth = (monthDiff < 0);
+  const isFutureCalendarMonth = (monthDiff > 0);
+
+  const monthTagText = isCurrentCalendarMonth
+    ? '本月'
+    : (monthDiff === -1 ? '上月' : (isPastCalendarMonth ? '历史月份' : (monthDiff === 1 ? '下月' : '未来月份')));
+  const monthTagStyle = isCurrentCalendarMonth
+    ? 'background:#dcfce7; color:#166534; border:1px solid #86efac;'
+    : (isPastCalendarMonth
+        ? 'background:#f1f5f9; color:#475569; border:1px solid #cbd5e1;'
+        : 'background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe;');
+
   const monthTitleEl = document.getElementById('currentRoutineMonthDisplay');
   if (monthTitleEl) {
-    monthTitleEl.textContent = `${year}年 ${month}月`;
+    monthTitleEl.innerHTML = `${year}年 ${month}月 <span style="display:inline-block; font-size:11px; font-weight:700; padding:1px 7px; border-radius:999px; margin-left:4px; vertical-align:middle; ${monthTagStyle}">${monthTagText}</span>`;
   }
 
   let routines = getData(STORAGE_KEYS.MONTHLY_ROUTINES, null);
+  const allChecklists = getData(STORAGE_KEYS.MONTHLY_CHECKLIST, {});
+  let checklistMigrated = false;
+
   if (!routines || !Array.isArray(routines) || routines.length === 0) {
     routines = DEFAULT_MONTHLY_ROUTINES;
     setData(STORAGE_KEYS.MONTHLY_ROUTINES, routines);
   } else {
-    // Purge verbose default descriptions and subtasks to ensure an ultra-clean minimal panel
+    // Purge verbose default descriptions/subtasks AND migrate legacy template-level actualDate strictly into its own month checklist
     let modified = false;
     routines = routines.map(r => {
-      if (r.id <= 5 && (r.description || (r.subtasks && r.subtasks.length > 0))) {
+      let next = r;
+      if (next.actualDate) {
         modified = true;
-        const { description, subtasks, ...clean } = r;
-        return clean;
+        const legacyDateStr = String(next.actualDate).trim();
+        const ymMatch = legacyDateStr.match(/^(\d{4}-\d{2})-\d{2}$/);
+        if (ymMatch) {
+          const targetYM = ymMatch[1];
+          if (!allChecklists[targetYM]) allChecklists[targetYM] = {};
+          const existingEntry = allChecklists[targetYM][String(next.id)] || { completed: false, completedAt: null, note: '' };
+          if (!existingEntry.actualDate) {
+            existingEntry.actualDate = legacyDateStr;
+            allChecklists[targetYM][String(next.id)] = existingEntry;
+            checklistMigrated = true;
+          }
+        }
+        const { actualDate: _removedActualDate, ...withoutActual } = next;
+        next = withoutActual;
       }
-      return r;
+      if (next.id <= 5 && (next.description || (next.subtasks && next.subtasks.length > 0))) {
+        modified = true;
+        const { description, subtasks, ...clean } = next;
+        next = clean;
+      }
+      return next;
     });
 
     // Auto-migrate: split merged item "发送技术运营月报 + 遗留任务双周报" into two separate items
@@ -21416,13 +21490,14 @@ function renderMonthlyRoutines() {
       setData(STORAGE_KEYS.MONTHLY_ROUTINES, routines);
       syncKeyToHostDatabase(STORAGE_KEYS.MONTHLY_ROUTINES, routines);
     }
+    if (checklistMigrated) {
+      setData(STORAGE_KEYS.MONTHLY_CHECKLIST, allChecklists);
+      syncKeyToHostDatabase(STORAGE_KEYS.MONTHLY_CHECKLIST, allChecklists);
+    }
   }
 
-  const allChecklists = getData(STORAGE_KEYS.MONTHLY_CHECKLIST, {});
   const monthChecklist = allChecklists[currentRoutineYearMonth] || {};
 
-  const now = new Date();
-  const isCurrentCalendarMonth = (now.getFullYear() === year && (now.getMonth() + 1) === month);
   const todayDay = now.getDate();
   const todayDayOfWeek = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][now.getDay()];
 
@@ -21482,18 +21557,49 @@ function renderMonthlyRoutines() {
   const container = document.getElementById('monthlyTimelineContainer');
   if (!container) return;
 
-  // Top urgency banner: 一眼明白当前什么事情最着急干
+  // Top urgency banner: 严格区分上月（历史月份）、本月、下月，避免跨月混淆
   const overdueItems = uncompletedItems.filter(i => i.urgency.urgencyLevel === 'overdue');
   const urgentItems = uncompletedItems.filter(i => ['today', 'tomorrow', 'soon'].includes(i.urgency.urgencyLevel));
   const thisWeekItems = uncompletedItems.filter(i => i.urgency.urgencyLevel === 'this_week');
 
   let bannerHtml = '';
-  if (overdueItems.length > 0) {
+  if (isPastCalendarMonth) {
+    if (totalCount > 0 && completedCount === totalCount) {
+      bannerHtml = `
+        <div class="routine-urgency-banner banner-done">
+          <div style="font-size:20px; line-height:1;">🎉</div>
+          <div style="flex:1; font-weight:700; font-size:13px; color:#166534;">${year}年${month}月（${monthTagText}）所有月度关卡均已顺利完成！</div>
+          <button class="btn btn-sm btn-outline" onclick="resetRoutineMonthToCurrent()" style="font-size:12px; white-space:nowrap;">回到本月 (${nowMonth}月)</button>
+        </div>
+      `;
+    } else if (uncompletedItems.length > 0) {
+      bannerHtml = `
+        <div class="routine-urgency-banner" style="background:#f8fafc; border:1px solid #cbd5e1;">
+          <div style="font-size:20px; line-height:1;">📁</div>
+          <div style="flex:1;">
+            <div style="font-weight:800; font-size:13px; color:#334155;">历史记录提示：${year}年${month}月（${monthTagText}）有 ${uncompletedItems.length} 项未标记完成</div>
+            <div style="font-size:12px; color:#64748b; margin-top:2px;">
+              ${uncompletedItems.map(i => `<strong>【${escapeHtml(i.title)}】</strong>`).join('、')}（仅属 ${month}月历史记录，不影响本月进度）
+            </div>
+          </div>
+          <button class="btn btn-sm btn-primary" onclick="resetRoutineMonthToCurrent()" style="font-size:12px; white-space:nowrap;">回到本月 (${nowMonth}月)</button>
+        </div>
+      `;
+    }
+  } else if (isFutureCalendarMonth) {
+    bannerHtml = `
+      <div class="routine-urgency-banner banner-info">
+        <div style="font-size:20px; line-height:1;">🗓️</div>
+        <div style="flex:1; font-weight:700; font-size:13px; color:#1e40af;">正在预览 ${year}年${month}月（${monthTagText}）计划，共 ${totalCount} 项月度关卡。</div>
+        <button class="btn btn-sm btn-outline" onclick="resetRoutineMonthToCurrent()" style="font-size:12px; white-space:nowrap;">回到本月 (${nowMonth}月)</button>
+      </div>
+    `;
+  } else if (overdueItems.length > 0) {
     bannerHtml = `
       <div class="routine-urgency-banner banner-urgent">
         <div style="font-size:20px; line-height:1;">🚨</div>
         <div style="flex:1;">
-          <div style="font-weight:800; font-size:13px; color:#991b1b;">逾期警告：有 ${overdueItems.length} 项月度关卡已超期，请加急处理！</div>
+          <div style="font-weight:800; font-size:13px; color:#991b1b;">逾期警告：本月（${month}月）有 ${overdueItems.length} 项月度关卡已超期，请加急处理！</div>
           <div style="font-size:12px; color:#b91c1c; margin-top:2px;">
             ${overdueItems.map(i => `<strong>【${escapeHtml(i.title)}】</strong>(${i.urgency.summary})`).join('、')}
           </div>
@@ -21505,7 +21611,7 @@ function renderMonthlyRoutines() {
       <div class="routine-urgency-banner banner-urgent">
         <div style="font-size:20px; line-height:1;">🚨</div>
         <div style="flex:1;">
-          <div style="font-weight:800; font-size:13px; color:#9a3412;">紧要待办提醒：近期有 ${urgentItems.length} 项关键关卡临近截止</div>
+          <div style="font-weight:800; font-size:13px; color:#9a3412;">紧要待办提醒：本月（${month}月）近期有 ${urgentItems.length} 项关键关卡临近截止</div>
           <div style="font-size:12px; color:#c2410c; margin-top:2px;">
             ${urgentItems.map(i => `<strong>【${escapeHtml(i.title)}】</strong>(${i.urgency.summary})`).join('、')}
           </div>
@@ -21517,7 +21623,7 @@ function renderMonthlyRoutines() {
       <div class="routine-urgency-banner banner-info">
         <div style="font-size:20px; line-height:1;">⏳</div>
         <div style="flex:1;">
-          <div style="font-weight:800; font-size:13px; color:#1e40af;">本周推进提醒</div>
+          <div style="font-weight:800; font-size:13px; color:#1e40af;">本月（${month}月）本周推进提醒</div>
           <div style="font-size:12px; color:#1d4ed8; margin-top:2px;">
             本周重点事项：${thisWeekItems.map(i => `<strong>【${escapeHtml(i.title)}】</strong>`).join('、')}，请按期推进！
           </div>
@@ -21528,7 +21634,7 @@ function renderMonthlyRoutines() {
     bannerHtml = `
       <div class="routine-urgency-banner banner-done">
         <div style="font-size:20px; line-height:1;">🎉</div>
-        <div style="flex:1; font-weight:700; font-size:13px; color:#166534;">太棒了！本月所有月度关卡事项均已顺利完成！</div>
+        <div style="flex:1; font-weight:700; font-size:13px; color:#166534;">太棒了！本月（${month}月）所有月度关卡事项均已顺利完成！</div>
       </div>
     `;
   }
@@ -21553,7 +21659,7 @@ function renderMonthlyRoutines() {
     }
 
     const isCompleted = item.isCompleted;
-    const actualDate = item.check.actualDate || item.actualDate || '';
+    const actualDate = item.check.actualDate || '';
     const nodeIndex = index + 1;
 
     let nodeStateClass = 'is-later';
@@ -21675,7 +21781,8 @@ function toggleMonthlyRoutineComplete(routineId) {
   renderMonthlyRoutines();
 
   if (cur.completed) {
-    showToast('✨ 已成功标记为本月完成！');
+    const [, mPart] = currentRoutineYearMonth.split('-');
+    showToast(`✨ 已成功标记为 ${parseInt(mPart, 10)}月完成！`);
   }
 }
 
@@ -21707,7 +21814,8 @@ function saveMonthlyRoutineNote(routineId) {
     allChecklists[currentRoutineYearMonth][String(routineId)] = cur;
     setData(STORAGE_KEYS.MONTHLY_CHECKLIST, allChecklists);
     syncKeyToHostDatabase(STORAGE_KEYS.MONTHLY_CHECKLIST, allChecklists);
-    showToast('💾 本月纪要备忘已保存');
+    const [, mPart] = currentRoutineYearMonth.split('-');
+    showToast(`💾 ${parseInt(mPart, 10)}月纪要备忘已保存`);
     renderMonthlyRoutines();
   }
 }
@@ -21726,6 +21834,11 @@ function toggleLinksCollapse() {
 }
 
 function openAddMonthlyRoutineModal() {
+  initCurrentRoutineYearMonth();
+  const [yStr, mStr] = currentRoutineYearMonth.split('-');
+  const actualLabel = document.getElementById('labelRoutineActualDate');
+  if (actualLabel) actualLabel.textContent = `🎯 ${parseInt(yStr, 10)}年${parseInt(mStr, 10)}月 实际执行时间 (选填)`;
+
   document.getElementById('monthlyRoutineModalTitle').textContent = '➕ 添加月度关卡';
   document.getElementById('inputRoutineId').value = '';
   document.getElementById('inputRoutineTitle').value = '';
@@ -21751,10 +21864,14 @@ function openEditMonthlyRoutineModal(routineId) {
   if (!item) return;
 
   initCurrentRoutineYearMonth();
+  const [yStr, mStr] = currentRoutineYearMonth.split('-');
+  const actualLabel = document.getElementById('labelRoutineActualDate');
+  if (actualLabel) actualLabel.textContent = `🎯 ${parseInt(yStr, 10)}年${parseInt(mStr, 10)}月 实际执行时间 (选填)`;
+
   const allChecklists = getData(STORAGE_KEYS.MONTHLY_CHECKLIST, {});
   const monthChecklist = allChecklists[currentRoutineYearMonth] || {};
   const curCheck = monthChecklist[String(routineId)] || {};
-  const actualVal = curCheck.actualDate || item.actualDate || '';
+  const actualVal = curCheck.actualDate || '';
   const actualInp = document.getElementById('inputRoutineActualDate');
   if (actualInp) actualInp.value = actualVal;
 
@@ -21830,8 +21947,9 @@ function saveMonthlyRoutineItem() {
     const id = parseInt(idVal, 10);
     const idx = routines.findIndex(r => r.id === id);
     if (idx !== -1) {
+      const { actualDate: _dropLegacyActualDate, ...cleanRoutine } = routines[idx];
       routines[idx] = {
-        ...routines[idx],
+        ...cleanRoutine,
         title,
         type,
         value,
@@ -21839,8 +21957,7 @@ function saveMonthlyRoutineItem() {
         category,
         icon,
         subtasks,
-        actualDate,
-        description: routines[idx].description || `每月按时完成 ${title}`
+        description: cleanRoutine.description || `每月按时完成 ${title}`
       };
     }
     const curCheck = allChecklists[currentRoutineYearMonth][String(id)] || { completed: false, completedAt: null, note: '' };
@@ -21858,7 +21975,6 @@ function saveMonthlyRoutineItem() {
       icon,
       color: '#3b82f6',
       subtasks,
-      actualDate,
       description: `每月按时完成 ${title}`,
       isCustom: true
     });
@@ -23535,11 +23651,12 @@ function renderMobileMilestonesPane() {
     return !(chk && chk.completed);
   }) || milestones[0];
 
+  const upcomingChk = monthChecklist[String(upcoming.id)] || {};
   let html = `
     <div style="background:linear-gradient(135deg, #0284c7 0%, #0369a1 100%); color:#fff; border-radius:14px; padding:14px; box-shadow:0 4px 12px rgba(2,132,199,0.25);">
       <div style="font-size:11px; opacity:0.9; font-weight:700;">📍 下一个攻坚里程碑</div>
       <div style="font-size:16px; font-weight:800; margin-top:4px;">${escapeHtml(upcoming.title || '技术运营要务')}</div>
-      <div style="font-size:12px; opacity:0.9; margin-top:2px;">预计时间：${escapeHtml(upcoming.actualDate || (upcoming.value ? upcoming.value + '日' : '本月'))}</div>
+      <div style="font-size:12px; opacity:0.9; margin-top:2px;">预计时间：${escapeHtml(upcomingChk.actualDate || (upcoming.value ? upcoming.value + '日' : '本月'))}</div>
     </div>
     <div style="display:flex; flex-direction:column; gap:8px; margin-top:4px;">
   `;
@@ -23553,7 +23670,7 @@ function renderMobileMilestonesPane() {
           <input type="checkbox" ${isDone ? 'checked' : ''} onchange="toggleMonthlyRoutineComplete(${m.id}); renderMobileMilestonesPane();" style="width:18px; height:18px; accent-color:#0284c7; cursor:pointer;" />
           <div>
             <div style="font-size:13.5px; font-weight:700; ${isDone ? 'text-decoration:line-through; color:#94a3b8;' : 'color:#0f172a;'}">${escapeHtml(m.title)}</div>
-            <div style="font-size:11px; color:#64748b;">${escapeHtml(m.actualDate || (m.value ? m.value + '日' : ''))}</div>
+            <div style="font-size:11px; color:#64748b;">${escapeHtml((chk && chk.actualDate) || (m.value ? m.value + '日' : ''))}</div>
           </div>
         </div>
         <span style="font-size:11px; font-weight:700; ${isDone ? 'color:#16a34a;' : 'color:#0284c7;'}">${isDone ? '已达成' : '推进中'}</span>
@@ -23607,7 +23724,7 @@ initHostDatabaseSync();
 initMobileAppMode();
 window.addEventListener('resize', () => { initMobileAppMode(); });
 
-window.APP_VERSION = 'v1.9.1';
+window.APP_VERSION = 'v1.9.2';
 console.log("Snoopy's Little Lab loaded successfully (" + window.APP_VERSION + ") with smart calendar import, auto free slots, and chronological timezones!");
 </script>
 </body>
